@@ -1,6 +1,6 @@
 # KSL · Kasidia's Skills Law
 
-KSL 把一项反复要做的工作设计成可独立使用的 Agent Skill。作者从用户原话提炼流程与验收标准，为费力的步骤设计工具，再把程序化检查与每次必经的 AI 自省接到工作入口。下次使用者只需给业务输入。
+KSL 把一项反复要做的工作设计成可独立使用的 Agent Skill。作者先从实际输入、成品和返工案例了解工作，查找可沿用的流程、模板和工具，再设计步骤与验收标准。成品包含能帮人完成工作的工具、程序化检查和每次必经的 AI 自省。下次使用者只需给业务输入。
 
 ## 安装和调用
 
@@ -14,7 +14,7 @@ git clone https://github.com/AngleNaris/KSL.git .agents/skills/kasidia-skills-la
 
 > 用 $kasidia-skills-law 做一个把客户访谈整理成产品需求清单的 Skill。每条能回到原话，客户建议和整理者推断分开。
 
-Agent 使用 [SKILL.md](SKILL.md) 制作工作包。只需要 Spec 时，也可以在请求中直接说明。制作运行和生成的目标包都应放在 KSL 安装目录之外。
+Agent 使用 [SKILL.md](SKILL.md) 制作工作包。只需要 Spec 时，也可以在请求中直接说明。两种模式都从 `discover` 开始。每项工具取舍都引用本轮查到的资料并说明理由。制作运行和生成的目标包都应放在 KSL 安装目录之外。
 
 ## 一个工具怎样帮上忙
 

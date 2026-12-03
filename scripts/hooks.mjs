@@ -16,16 +16,59 @@ export function validateInput(input, base, dir) {
   need(!inside(target, dir) && !inside(dir, target), '制作运行与目标包应使用独立目录');
 }
 export function artifacts(ctx) {
-  if (ctx.input.mode === 'spec') return { design:local(ctx,'design.json') };
-  return { design: local(ctx,'design.json'), binding: local(ctx,'binding.json'), package: targetOf(ctx),
+  const authoring = { discovery:local(ctx,'discovery.json'), sources:local(ctx,'discovery-sources.json'), design:local(ctx,'design.json') };
+  if (ctx.input.mode === 'spec') return authoring;
+  return { ...authoring, binding: local(ctx,'binding.json'), package: targetOf(ctx),
     trials: local(ctx,'trials.json'), proof: local(ctx,'proof.json') };
 }
 export function profile(spec, input) {
   if (input.mode !== 'spec') return spec;
-  const designStages = ['design', 'design-tools'];
+  const designStages = ['discover', 'design', 'design-tools'];
+  const research = spec.reflection.questions.find(q => q.id === 'research');
+  need(research, '制作器 spec.json 缺少 research 自省问题');
   return { ...spec, steps:spec.steps.filter(s => designStages.includes(s.id)), rules:spec.rules.filter(r => designStages.includes(r.at)),
-    reflection:{ ...spec.reflection, questions:[{id:'intent', evidence:['design'],
+    reflection:{ ...spec.reflection, questions:[research, {id:'intent', evidence:['design'],
       prompt:'把用户原话逐项对照设计。指出工具要减轻的工作、产物由谁使用，以及日后用什么输入观察效果。说明哪些约定已保留，哪些是假设。'}] } };
+}
+function inspectDiscovery(ctx) {
+  const record = local(ctx,'discovery.json');
+  need(fs.existsSync(record), '请先在 RUN/discovery.json 记录工作实例和查过的资源');
+  const report = readJSON(record);
+  need(Array.isArray(report?.practice) && report.practice.length, '请在 practice 记录工作实例或一手约定及其对设计的影响');
+  need(Array.isArray(report.resources) && report.resources.length, '请在 resources 记录查过的可复用材料或实际检索范围和结果');
+  const files = new Map();
+  function inspect(item) {
+    need(nonempty(item?.finding) && (nonempty(item.file) || nonempty(item.source)), '每条发现都需要可回查的来源和具体观察');
+    if (item.excerpt !== undefined) need(nonempty(item.excerpt), 'excerpt 应是实际读到的原文片段或试用输出');
+    if (item.file !== undefined) {
+      need(nonempty(item.file), 'file 应指向实际查阅的文件');
+      const file = path.resolve(ctx.base, item.file);
+      need(fs.statSync(file, {throwIfNoEntry:false})?.isFile(), '找不到调研文件：' + file);
+      if (!files.has(file)) files.set(file, version(fs.realpathSync(file)));
+      if (item.excerpt !== undefined) {
+        const contents = fs.readFileSync(file,'utf8').replace(/\r\n?/g,'\n');
+        need(contents.includes(item.excerpt.replace(/\r\n?/g,'\n')), '调研文件中找不到所引片段：' + file);
+      }
+    }
+  }
+  for (const item of report.practice) {
+    inspect(item);
+    need(nonempty(item.affects), '请在 affects 说明观察影响了哪个流程、交付或验收决定');
+  }
+  const ids = new Set();
+  for (const resource of report.resources) {
+    inspect(resource);
+    need(nonempty(resource.id) && !ids.has(resource.id), '资源 id 缺失或重复');
+    need(['asset','search'].includes(resource.kind), '资源 kind 须为已查阅的 asset 或记明范围和结果的 search');
+    need(resource.kind !== 'asset' || nonempty(resource.file) || nonempty(resource.excerpt),
+      '非文件资产须在 excerpt 留下实际原文或试用输出：' + resource.id);
+    ids.add(resource.id);
+  }
+  if (report.blockingQuestions !== undefined) {
+    need(Array.isArray(report.blockingQuestions) && report.blockingQuestions.every(nonempty), 'blockingQuestions 须列出影响设计的待查问题');
+    need(!report.blockingQuestions.length, '请先解决会改变设计的问题：' + report.blockingQuestions.join(' / '));
+  }
+  return Object.fromEntries(files);
 }
 function plan(ctx) {
   const design = readJSON(local(ctx,'design.json'));
@@ -36,8 +79,10 @@ function plan(ctx) {
   need(!inside(ctx.root, target) && !inside(target, ctx.root), '工作包应独立于 KSL 安装目录');
   return design;
 }
-function checkToolDesign(design) {
+function checkToolDesign(ctx) {
+  const design = plan(ctx);
   need(Array.isArray(design.workTools) && design.workTools.length, '请在 workTools 中设计帮助完成业务的工具');
+  const resources = new Map(readJSON(local(ctx,'discovery.json')).resources.map(r => [r.id, r]));
   const steps = new Map(design.steps.map(step => [step.id, step]));
   function dependsOn(step, producer) {
     return step.after.some(id => id === producer || dependsOn(steps.get(id), producer));
@@ -46,6 +91,11 @@ function checkToolDesign(design) {
     const step = steps.get(tool?.step);
     need(step && [tool.problem, tool.input, tool.accept].every(nonempty), '工作工具缺少步骤、业务难点、输入或可观察的验收用例');
     need(['reuse','adapt','build'].includes(tool.choice), '请选择复用、改造或新做：' + step.id);
+    need(Array.isArray(tool.basis) && tool.basis.length && tool.basis.every(id => resources.has(id)),
+      '工具的 basis 须指向本轮调研中实际查过的资源或检索记录：' + step.id);
+    need(nonempty(tool.reason), '请在 reason 写明现成能力适用之处或需要补齐的缺口：' + step.id);
+    need(tool.choice === 'build' || tool.basis.some(id => resources.get(id).kind === 'asset'),
+      '复用或改造须指向实际查阅的 asset：' + step.id);
     need(step.evidence.includes(tool.output), '工作工具输出须是该步骤可读取的产物：' + step.id);
     if (tool.usedBy !== '$delivery') {
       const consumer = steps.get(tool.usedBy);
@@ -164,15 +214,20 @@ function collectProof(ctx) {
 }
 
 export function act(ctx, id) {
+  if (id === 'discover') writeJSON(local(ctx,'discovery-sources.json'), inspectDiscovery(ctx));
   if (id === 'design') plan(ctx);
-  if (id === 'design-tools') checkToolDesign(plan(ctx));
+  if (id === 'design-tools') checkToolDesign(ctx);
   if (id === 'scaffold') scaffold(ctx, plan(ctx));
   if (id === 'prove') collectProof(ctx);
 }
 export function checks(ctx, id) {
   try {
+    if (id === 'discover') {
+      const currentSources = inspectDiscovery(ctx);
+      need(isDeepStrictEqual(currentSources, readJSON(local(ctx,'discovery-sources.json'))), '调研文件已变化，请复读并重跑 discover');
+    }
     if (id === 'design') plan(ctx);
-    if (id === 'design-tools') checkToolDesign(plan(ctx));
+    if (id === 'design-tools') checkToolDesign(ctx);
     if (id === 'scaffold') {
       const b = readJSON(local(ctx,'binding.json'));
       need(b.runId === ctx.state.id && b.target === targetOf(ctx) && fs.existsSync(path.join(b.target,'SKILL.md')), '工作包未绑定到本次制作');
@@ -186,6 +241,6 @@ export function checks(ctx, id) {
     }
     return [];
   } catch (err) {
-    return [{ rule: { design:'DESIGN', 'design-tools':'TOOLS', scaffold:'BIND', prove:'PROOF' }[id], message:err.message }];
+    return [{ rule: { discover:'DISCOVERY', design:'DESIGN', 'design-tools':'TOOLS', scaffold:'BIND', prove:'PROOF' }[id], message:err.message }];
   }
 }

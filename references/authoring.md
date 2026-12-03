@@ -1,5 +1,28 @@
 # 制作格式
 
+## 调查工作和现成资源
+
+在 `start` 之后写 `RUN/discovery.json`，再执行 `step RUN discover`。下面是把会议记录做成待办清单的例子。假设委托人给了这段会议摘录，输入 JSON 位于项目根目录，KSL 按 README 安装。
+
+```json
+{
+  "practice": [
+    {"source":"委托人提供的会议摘录，陈说「我周五发报价」，林只说「可以找人看看」。","finding":"第一句有负责人和期限。把第二句也分派给林，会让他平白多一项承诺。","affects":"提取后对照原话审查承诺，未确认的负责人留空。"}
+  ],
+  "resources": [
+    {"id":"transcript-index","kind":"asset","file":".agents/skills/kasidia-skills-law/examples/interview-requirements/scripts/hooks.mjs","finding":"sourceLines 在过滤空行前给原文编号。会议和访谈共用分行文本，可以沿用 index 步骤给待办定位。"}
+  ]
+}
+```
+
+`practice` 写实际工作中的观察及它影响的流程、交付或验收判断。`resources` 给每条记录一个本轮唯一的 `id`。读过或试过的现成做法、样板、工具用 `asset`。实际检索仍未找到适用方案时用 `search`，在 `source` 里记下范围和查法，在 `finding` 里写结果。只收集链接还要继续调查。
+
+本地文件用 `file`，相对路径从输入 JSON 所在目录算起，脚本自动记录文件版本。文本可附 `excerpt`，脚本会在文件中核对这段原文。如果要修改的正是作为依据的文件，可以把改前样本或试用结果保存在 RUN，在 `source` 注明原出处，用 `file` 引用留样。
+
+网页、访谈或命令结果用 `source`，写能复查的链接与章节、原话或调用方式。用这类来源支持一项资产时，在 `excerpt` 中附实际读到的短摘录或试用输出。Agent 收尾时按出处复核远程资料的版本、条件和含义。能改变设计且尚未解决的问题写进 `blockingQuestions` 数组，解决后把结论补到记录并移出该数组。材料变动时重读受影响的部分，从 discover 重跑。私有样本和原始记录放在制作运行目录，随包只交付实际可分发的资源和必要的设计说明。
+
+## 编写工作规格
+
 以下是起步样式，按工作的真实依赖增减步骤与条款。每一步给出工作工具、必须已经完成的步骤，以及可从磁盘重新读取的证据名称。把现成 CLI、宿主能力或随包提供的小工具绑定在适配器里。验收工作工具时，用真实输入调用，并让下一步读取输出；仅有工具名称无法证明数据能用。
 
 ```json
@@ -16,7 +39,7 @@
     {"id":"extract","after":["index"],"tool":"核对来源并导出清单","evidence":["items","report"]}
   ],
   "workTools": [
-    {"step":"index","problem":"整理者反复跳回长记录找同一句发言，容易找错段落。","choice":"reuse","input":"会议逐字稿","output":"index","usedBy":"extract","accept":"用带段落定位的摘录填写待办来源，读者能直接找到说话人和原句。"}
+    {"step":"index","problem":"整理者反复跳回长记录找同一句发言，容易找错段落。","choice":"reuse","basis":["transcript-index"],"reason":"访谈索引已接受相同的分行文本并保留原始行号，可直接用于会议来源定位。","input":"会议逐字稿","output":"index","usedBy":"extract","accept":"用带行号的摘录填写待办来源，读者能直接找到说话人和原句。"}
   ],
   "rules": [
     {"id":"SOURCE","source":"每条待办要能回到原话","at":"extract","via":"program","accept":"引文出现在指定来源段落","bad":"引文存在但标错了段落"},
@@ -32,7 +55,9 @@
 
 ## 设计与绑定工作工具
 
-在制作器的 `design-tools` 步骤写清最有价值的工作工具。每项记录具体难点、复用方式（`reuse` 直接复用、`adapt` 改造、`build` 新做）、正常输入和一条可以拿样例观察的收益。`output` 是生产步骤的真实证据键，`usedBy` 指依赖该产物的后续步骤，直接交给用户时填 `$delivery`。工具调用入口沿用 `steps[].tool` 和对应步骤的 act。已有工作 Skill 日常运行沿用原入口；用新版制作器更新旧规格时补入 `workTools`。
+在制作器的 `design-tools` 步骤写清最有价值的工作工具。用 `basis` 引用本轮 `resources` 中的 ID，用 `reason` 解释取舍。直接复用（`reuse`）说明哪项能力已经满足输入输出。改造（`adapt`）点明保留与补足的部分。两者都须引用已查阅的资产。新做（`build`）可引用候选资产或有范围的检索记录，说明具体缺口。若已可直接复用，自省应退回不必要的重做决定。
+
+每项工具记录业务难点、正常输入和一条可以拿样例观察的收益。`output` 是生产步骤的真实证据键。`usedBy` 指依赖该产物的后续步骤，直接交给用户时填 `$delivery`。工具调用入口沿用 `steps[].tool` 和对应步骤的 act。既有工作 Skill 的日常入口可照常使用。用新版制作器再设计旧包时，补做本轮发现和取舍，按需补齐 `workTools`、`basis` 和 `reason`。
 
 正常试用选一份能看出工具作用的输入。在 `proof.workTools` 中打开工具的实际输出和下游实物，说明哪个具体结果满足了 `accept`。脚本核对文件和步骤确实属于本次运行，Agent 判断工具对工作的帮助。只交设计时把这一项保留为待试的用例。
 

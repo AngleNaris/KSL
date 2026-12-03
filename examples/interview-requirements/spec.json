@@ -29,8 +29,8 @@
     }
   ],
   "workTools": [
-    {"step":"index","problem":"整理者在长访谈里反复数行和定位发言，容易把同一句话归错人。","choice":"build","input":"保留原分行的 UTF-8 访谈","output":"index","usedBy":"extract","accept":"看到索引里的行号和发言人，就能选定来源并把该行交给导出工具。"},
-    {"step":"extract","problem":"逐条重抄原话、排版和配回链，既费手工也容易抄错。","choice":"adapt","input":"带原始行号的索引及 Agent 整理的分类、摘要和来源行号","output":"report","usedBy":"$delivery","accept":"草稿只填来源行号，报告即可带出原话并链接到该行；如指定精确引文则保留该片段。"}
+    {"step":"index","problem":"整理者在长访谈里反复数行和定位发言，容易把同一句话归错人。","choice":"build","basis":["utf8-decoder"],"reason":"标准解码器能读取访谈文本。建立索引还要在略去空行时保留原始行号。","input":"保留原分行的 UTF-8 访谈","output":"index","usedBy":"extract","accept":"看到索引里的行号和发言人，就能选定来源并把该行交给导出工具。"},
+    {"step":"extract","problem":"逐条重抄原话、排版和配回链，既费手工也容易抄错。","choice":"adapt","basis":["report-renderer"],"reason":"沿用访谈报告导出器的分类和回链格式，给来源字段补上按行号自动带出整句的能力。","input":"带原始行号的索引及 Agent 整理的分类、摘要和来源行号","output":"report","usedBy":"$delivery","accept":"草稿只填来源行号，报告即可带出原话并链接到该行；如指定精确引文则保留该片段。"}
   ],
   "rules": [
     {

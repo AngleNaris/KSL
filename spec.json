@@ -7,22 +7,26 @@
     "example": "做一个把客户访谈整理成需求清单的 Skill，原话要找得回，客户建议与整理者推断要分开。"
   },
   "steps": [
-    {"id":"design","after":[],"tool":"验证 design.json 的用途、依赖和条款映射","evidence":["design"]},
+    {"id":"discover","after":[],"tool":"调查实际工作和可复用资源，记录发现并固定已查阅本地文件的版本","evidence":["discovery","sources"]},
+    {"id":"design","after":["discover"],"tool":"验证 design.json 的用途、依赖和条款映射","evidence":["design"]},
     {"id":"design-tools","after":["design"],"tool":"从工作中的具体难点设计工具，核对产出和使用它的后续步骤","evidence":["design"]},
     {"id":"scaffold","after":["design-tools"],"tool":"创建可独立运行的 Skill 包，已有包就检查绑定","evidence":["design","binding"]},
     {"id":"prove","after":["scaffold"],"tool":"读取工作 Skill 真实运行入口的验收结果","evidence":["package","trials","proof"]}
   ],
   "workTools": [
-    {"step":"scaffold","problem":"作者每次手搭目录、复制运行器和关联试用，容易漏文件或混用另一轮试用。","choice":"build","input":"已设计的工作规格和目标目录","output":"binding","usedBy":"prove","accept":"按绑定取得真实工作包，使用其中的入口启动试用，结果能回到同一次制作。"}
+    {"step":"scaffold","problem":"作者每次手搭目录、复制运行器和关联试用，容易漏文件或混用另一轮试用。","choice":"build","basis":["skill-initializer"],"reason":"通用初始化器能创建 Skill 目录。这里还要一起安装工作运行器并签发关联试用的制作凭据。","input":"已设计的工作规格和目标目录","output":"binding","usedBy":"prove","accept":"按绑定取得真实工作包，使用其中的入口启动试用，结果能回到同一次制作。"}
   ],
   "rules": [
+    {"id":"DISCOVERY","source":"充分了解工作，收集可用的东西，避免重复制作","at":"discover","via":"program","accept":"有能回查的工作观察及其影响，已有资源或实际检索有记录，本地材料可读取，影响设计的疑问已解决","bad":"只抄用户目标，未看工作材料或已有能力就开始写规格"},
     {"id":"DESIGN","source":"每个 Skill 都应遵循 Spec","at":"design","via":"program","accept":"步骤前置、证据、自省及条款检查均有绑定","bad":"要求已列出，但其检查指向不存在的自省问题"},
-    {"id":"TOOLS","source":"为工作设计工具是重要环节","at":"design-tools","via":"program","accept":"针对业务难点选择复用、改造或新做，工具有输入、真实产物、使用者及可观察的收益","bad":"只列出校验器名称，无法指出哪件工作因此变容易了"},
+    {"id":"TOOLS","source":"为工作设计工具是重要环节","at":"design-tools","via":"program","accept":"选择复用、改造或新做时引用本轮调查并说明理由，工具有输入、真实产物、使用者及可观察的收益","bad":"声称可以复用，所引记录却只有一次未命中的检索"},
+    {"id":"FIT","source":"尽可能了解工作的实际做法和可以沿用的资源","at":"design-tools","via":"research","accept":"从原始材料能追到流程或验收的选择，工具取舍与查到的能力、缺口和使用条件一致","bad":"已有工具能直接生成所需产物，作者没试过就决定另写一套"},
     {"id":"BIND","source":"工作 Skill 应有指定流程和配套工具","at":"scaffold","via":"program","accept":"目标包、独立入口和对应规格真实存在","bad":"文档提到了工具，工作包不存在"},
     {"id":"PROOF","source":"用程序门禁及每次必经的 AI 自省减少重复纠正","at":"prove","via":"program","accept":"真实入口有当前版本的正确、程序反例和语义返修结果","bad":"只在报告里写测试通过"},
     {"id":"INTENT","source":"用户下次只提供业务输入","at":"prove","via":"intent","accept":"原话中的区别仍体现在入口、工具和验收中，默认值有明确来源","bad":"把一次偏好升级为所有任务的硬性要求"}
   ],
   "reflection": {"trigger":"always","reviewer":"current_agent","questions":[
+    {"id":"research","prompt":"重读影响决定的原始材料，指出哪一处工作事实改变或确认了哪个步骤或验收条件。对照候选的实际输入输出、原文段落或具体接口，哪些需求它已能直接满足？哪处可观察的差异需要改造或新做？找不到所称缺口就退回设计，重要疑问未解就回到调查。","evidence":["discovery","design"]},
     {"id":"intent","prompt":"逐条核对用户原话、触发边界和生成物。哪些约定下次无需再说？有没有遗漏或擅自加严？","evidence":["design","package"]},
     {"id":"operation","prompt":"打开 proof.workTools 中的工具产物和下游实物。哪项人工操作被省去，或哪项结果更可用？指出具体位置。再核对正常路径的自省和两类返修。","evidence":["proof","package"]}
   ]}

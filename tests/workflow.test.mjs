@@ -25,6 +25,20 @@ function temp(t) {
   });
   return dir;
 }
+function interviewDiscovery() {
+  const hooks = path.join(sample,'scripts','hooks.mjs');
+  return {
+    practice:[{file:path.join(sample,'SKILL.md'),finding:'访谈清单要能回到原句，愿望与承诺的归属影响交付。',affects:'用行号核对原话，让审查者复读语气。'}],
+    resources:[
+      {id:'utf8-decoder',kind:'asset',file:hooks,finding:'sourceLines 使用 TextDecoder 严格解码 UTF-8，仍需自行保留行号。'},
+      {id:'report-renderer',kind:'asset',file:hooks,finding:'render 输出分类与回链，能沿用报告格式。'},
+    ],
+  };
+}
+function discover(run, record=interviewDiscovery()) {
+  json(path.join(run,'discovery.json'),record);
+  return cli(maker,['step',run,'discover']);
+}
 function setup(t) {
   const base=temp(t), run=path.join(base,'run'), input=path.join(base,'input.json');
   const source=path.join(base,'访谈.txt'), draft=path.join(run,'items.json'), reply=path.join(base,'reply.json');
@@ -79,19 +93,67 @@ test('exporter fills exact quotations from indexed lines, preserving explicit ex
   assert.match(x.step('extract',1).message,/没有原文行 2/);
 });
 
-test('tool design must bind an observable product to a downstream use',t=>{
+test('research precedes design and requires both work observations and a resource search',t=>{
+  const base=temp(t), run=path.join(base,'research'), input=path.join(base,'input.json');
+  json(input,{mode:'spec',goal:'先弄清楚访谈是怎么整理的，再考虑复用工具。'});
+  assert.equal(cli(maker,['start',run,input]).next,'discover');
+  fs.copyFileSync(path.join(sample,'spec.json'),path.join(run,'design.json'));
+  assert.match(cli(maker,['step',run,'design'],1).message,/discover/);
+  const record=interviewDiscovery();
+  for (const [change, error] of [
+    [{practice:[]},/practice/], [{resources:[]},/resources/],
+    [{practice:[{source:'执行者访谈',finding:'报告会退回'}]},/affects/],
+    [{resources:[...record.resources,record.resources[0]]},/重复/],
+    [{resources:[{...record.resources[0],file:'missing-template.md'}]},/找不到调研文件/],
+    [{resources:[{...record.resources[0],excerpt:'a made-up interface name'}]},/找不到所引片段/],
+    [{resources:[{id:'formatter',kind:'asset',source:'工具手册',finding:'听说能标行号'}]},/excerpt/],
+    [{blockingQuestions:['谁有权把建议改成承诺？']},/先解决/],
+  ]) {
+    json(path.join(run,'discovery.json'),{...record,...change});
+    assert.match(cli(maker,['step',run,'discover'],1).message,error);
+  }
+  const blocked=cli(maker,['finish',run]);
+  assert.equal(blocked.state,'review_required');
+  assert.ok(blocked.gates.discover.issues.some(i=>i.rule==='DISCOVERY'));
+  const original=path.join(base,'业务约定.txt');
+  fs.writeFileSync(original,'用原始行号标记发言');
+  record.practice[0].file='业务约定.txt';
+  record.practice[0].excerpt='用原始行号标记发言';
+  record.resources.push({id:'decoder-probe',kind:'asset',source:'在 Node REPL 中计算 new TextDecoder().decode(Uint8Array.of(65))',
+    excerpt:'A',finding:'该输入返回字符 A。'});
+  discover(run,record); cli(maker,['step',run,'design']); cli(maker,['step',run,'design-tools']);
+  const first=cli(maker,['finish',run]);
+  fs.appendFileSync(original,'。新增约定：标记发言人。');
+  const changed=cli(maker,['finish',run]);
+  assert.notEqual(changed.requestId,first.requestId);
+  assert.ok(Object.values(changed.gates).every(g=>!g.current));
+  assert.ok(changed.gates.discover.issues.some(i=>i.message.includes('文件已变化')));
+  record.practice[0].affects='索引保留原始行号和发言人。';
+  discover(run,record);
+  assert.equal(cli(maker,['status',run]).stages.design.current,false);
+});
+
+test('tool design binds its choice to discovered resources and its product to downstream work',t=>{
   const base=temp(t), run=path.join(base,'r'), input=path.join(base,'input.json');
   json(input,{mode:'spec',goal:'工具要能帮人定位原话'}); cli(maker,['start',run,input]);
+  const record=interviewDiscovery();
+  record.resources.push({id:'index-search',kind:'search',source:'在会议项目的 scripts 和模板目录查找保留原始行号的索引。',finding:'仅找到去除空行并重新编号的格式化器。'});
+  discover(run,record);
   const design=JSON.parse(fs.readFileSync(path.join(sample,'spec.json'))), valid=design.workTools;
   for (const [plans,error] of [
     [[],/workTools/], [[{...valid[0],output:'imaginary'}],/可读取的产物/],
     [[{...valid[1],usedBy:'index'}],/后续步骤/], [[{step:'index'}],/业务难点/],
+    [[{...valid[0],basis:['unknown']}],/basis/], [[{...valid[0],reason:''}],/reason/],
+    [[{...valid[1],basis:['index-search']}],/asset/],
+    [[{...valid[0],choice:'reuse',basis:['index-search']}],/asset/],
   ]) {
     design.workTools=plans; json(path.join(run,'design.json'),design); cli(maker,['step',run,'design']);
     assert.match(cli(maker,['step',run,'design-tools'],1).message,error);
     assert.ok(cli(maker,['finish',run]).gates['design-tools'].issues.some(i=>i.rule==='TOOLS'));
   }
-  design.workTools=valid; json(path.join(run,'design.json'),design);
+  design.workTools=[{...valid[0],choice:'build',basis:['index-search'],reason:'现有格式化器会重新编号，需要保留原始行号。'},
+    {...valid[1],choice:'reuse',reason:'现有导出器已经按原始行号回填原话。'}];
+  json(path.join(run,'design.json'),design);
   cli(maker,['step',run,'design']); cli(maker,['step',run,'design-tools']);
   assert.ok(cli(maker,['finish',run]).gates['design-tools'].current);
 });
@@ -141,6 +203,8 @@ test('maker scaffolds a portable package and preserves an existing target',t=>{
   cli(maker,['start',run,input]); const s=JSON.parse(fs.readFileSync(path.join(sample,'spec.json'))); s.id='trial-skill';
   json(path.join(run,'design.json'),s);
   assert.match(cli(maker,['step',run,'scaffold'],1).message,/design/);
+  assert.match(cli(maker,['step',run,'design'],1).message,/discover/);
+  discover(run);
   cli(maker,['step',run,'design']);
   assert.match(cli(maker,['step',run,'scaffold'],1).message,/design-tools/);
   cli(maker,['step',run,'design-tools']); cli(maker,['step',run,'scaffold']);
@@ -148,6 +212,7 @@ test('maker scaffolds a portable package and preserves an existing target',t=>{
   const entry=path.join(out,'SKILL.md'); fs.appendFileSync(entry,'作者手动补充');
   cli(maker,['step',run,'scaffold']); assert.match(fs.readFileSync(entry,'utf8'),/作者手动补充/);
   const other=path.join(base,'other'); cli(maker,['start',other,input]); json(path.join(other,'design.json'),s);
+  discover(other);
   cli(maker,['step',other,'design']); cli(maker,['step',other,'design-tools']);
   assert.match(cli(maker,['step',other,'scaffold'],1).message,/目标已存在/);
   const req=cli(maker,['finish',run]);
@@ -158,12 +223,17 @@ test('a spec-only commission still reflects and can finish without creating a pa
   const base=temp(t), run=path.join(base,'design-only'), input=path.join(base,'input.json');
   json(input,{mode:'spec',goal:'只要访谈整理的工作规格'});
   cli(maker,['start',run,input]); fs.copyFileSync(path.join(sample,'spec.json'),path.join(run,'design.json'));
+  discover(run);
   cli(maker,['step',run,'design']);
   cli(maker,['step',run,'design-tools']);
   const request=cli(maker,['finish',run]); assert.equal(request.state,'review_required');
-  assert.deepEqual(Object.keys(request.gates),['design','design-tools']);
+  assert.deepEqual(Object.keys(request.gates),['discover','design','design-tools']);
   const reply=path.join(base,'reply.json');
-  json(reply,{requestId:request.requestId,decision:'pass',answers:{intent:{observation:'验收用例覆盖来源与语气。',evidence:['design']}}});
+  const answers={intent:{observation:'验收用例覆盖来源与语气。',evidence:['design']}};
+  json(reply,{requestId:request.requestId,decision:'pass',answers});
+  assert.match(cli(maker,['reply',run,reply],1).message,/research/);
+  answers.research={observation:'导出器的 render 已有分类与链接，需求清单可沿用此格式。',evidence:['discovery','design']};
+  json(reply,{requestId:request.requestId,decision:'pass',answers});
   assert.equal(cli(maker,['reply',run,reply]).state,'complete');
 });
 
@@ -174,6 +244,7 @@ test('maker rejects a trial from another commission and a mismatched business in
     const input=path.join(base,name+'.json'), run=path.join(base,name);
     json(input,{goal:'为本次访谈制作工作 Skill',existing:true,target});
     cli(maker,['start',run,input]); fs.copyFileSync(path.join(target,'spec.json'),path.join(run,'design.json'));
+    discover(run);
     cli(maker,['step',run,'design']); cli(maker,['step',run,'design-tools']); cli(maker,['step',run,'scaffold']); return run;
   }
   const a=author('author-a'), b=author('author-b'), business=path.join(base,'business.json');
