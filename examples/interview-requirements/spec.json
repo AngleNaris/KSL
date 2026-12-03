@@ -1,0 +1,100 @@
+{
+  "id": "interview-requirements",
+  "use": {
+    "when": "将客户访谈整理为可回查原文的产品需求清单，区分客户明确要求、客户建议与整理者推断。",
+    "other": "逐字转写、润色一份现成需求清单或设计新的 Skill 时使用相应流程。",
+    "inputs": "UTF-8 文本访谈的 source 路径；goal 保存本次目标，原文自身的分行用作定位。",
+    "example": "把这份访谈整理成需求清单，保留客户建议的语气，推断单列。"
+  },
+  "steps": [
+    {
+      "id": "index",
+      "after": [],
+      "tool": "读取访谈文本并生成对应原文行号的可回查索引",
+      "evidence": [
+        "source",
+        "index"
+      ]
+    },
+    {
+      "id": "extract",
+      "after": [
+        "index"
+      ],
+      "tool": "核对 Agent 整理的条目并导出带原话链接的 Markdown",
+      "evidence": [
+        "draft",
+        "report"
+      ]
+    }
+  ],
+  "workTools": [
+    {"step":"index","problem":"整理者在长访谈里反复数行和定位发言，容易把同一句话归错人。","choice":"build","input":"保留原分行的 UTF-8 访谈","output":"index","usedBy":"extract","accept":"看到索引里的行号和发言人，就能选定来源并把该行交给导出工具。"},
+    {"step":"extract","problem":"逐条重抄原话、排版和配回链，既费手工也容易抄错。","choice":"adapt","input":"带原始行号的索引及 Agent 整理的分类、摘要和来源行号","output":"report","usedBy":"$delivery","accept":"草稿只填来源行号，报告即可带出原话并链接到该行；如指定精确引文则保留该片段。"}
+  ],
+  "rules": [
+    {
+      "id": "INDEX",
+      "source": "原话要能找回",
+      "at": "index",
+      "via": "program",
+      "accept": "索引行号和文本逐行对应当前原始文件",
+      "bad": "索引仍使用上一版访谈"
+    },
+    {
+      "id": "SOURCE",
+      "source": "每条结论都能回到原话",
+      "at": "extract",
+      "via": "program",
+      "accept": "条目字段合法，每个引文确实出现在指定原文行",
+      "bad": "引文真实但行号指向另一个人说的话"
+    },
+    {
+      "id": "EXPORT",
+      "source": "交付可读的产品需求清单",
+      "at": "extract",
+      "via": "program",
+      "accept": "最终报告按来源分组，正文引用能回到该版原文，报告与草稿一致",
+      "bad": "人工改了报告，把上一版条目当成新结论"
+    },
+    {
+      "id": "VOICE",
+      "source": "客户自己的建议和整理者的推断要分开",
+      "at": "extract",
+      "via": "meaning",
+      "accept": "承诺强度、说话者和推断的归属与原话一致，未把愿望写成既定需求",
+      "bad": "把最好能导出写成客户要求本季度上线"
+    },
+    {
+      "id": "COVER",
+      "source": "把访谈整理成产品需求清单",
+      "at": "extract",
+      "via": "coverage",
+      "accept": "覆盖与本次目标相关的客户诉求，保留明确的约束；只保留有依据的推断",
+      "bad": "只提取第一位发言人的诉求"
+    }
+  ],
+  "reflection": {
+    "trigger": "always",
+    "reviewer": "current_agent",
+    "questions": [
+      {
+        "id": "meaning",
+        "prompt": "重读用户目标，比较引文与最终清单；指出具体行号，检查说话者、承诺强度、建议与推断的归属。",
+        "evidence": [
+          "source",
+          "report"
+        ]
+      },
+      {
+        "id": "coverage",
+        "prompt": "从原文反查清单，哪些诉求已覆盖？有无遗漏、重复或替客户补写的期限？说明证据和结论。",
+        "evidence": [
+          "index",
+          "draft",
+          "report"
+        ]
+      }
+    ]
+  }
+}

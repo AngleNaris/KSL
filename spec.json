@@ -1,0 +1,29 @@
+{
+  "id": "kasidia-skills-law",
+  "use": {
+    "when": "把一项工作及其约定做成可反复调用的 Skill，或用一次具体纠正改进已有 Skill。",
+    "other": "只要求完成本次业务工作时，使用相应工作 Skill。",
+    "inputs": "goal 为用户原话，target 为工作 Skill 的目标目录；可选 existing 为 true 表示调整已有包。",
+    "example": "做一个把客户访谈整理成需求清单的 Skill，原话要找得回，客户建议与整理者推断要分开。"
+  },
+  "steps": [
+    {"id":"design","after":[],"tool":"验证 design.json 的用途、依赖和条款映射","evidence":["design"]},
+    {"id":"design-tools","after":["design"],"tool":"从工作中的具体难点设计工具，核对产出和使用它的后续步骤","evidence":["design"]},
+    {"id":"scaffold","after":["design-tools"],"tool":"创建可独立运行的 Skill 包，已有包就检查绑定","evidence":["design","binding"]},
+    {"id":"prove","after":["scaffold"],"tool":"读取工作 Skill 真实运行入口的验收结果","evidence":["package","trials","proof"]}
+  ],
+  "workTools": [
+    {"step":"scaffold","problem":"作者每次手搭目录、复制运行器和关联试用，容易漏文件或混用另一轮试用。","choice":"build","input":"已设计的工作规格和目标目录","output":"binding","usedBy":"prove","accept":"按绑定取得真实工作包，使用其中的入口启动试用，结果能回到同一次制作。"}
+  ],
+  "rules": [
+    {"id":"DESIGN","source":"每个 Skill 都应遵循 Spec","at":"design","via":"program","accept":"步骤前置、证据、自省及条款检查均有绑定","bad":"要求已列出，但其检查指向不存在的自省问题"},
+    {"id":"TOOLS","source":"为工作设计工具是重要环节","at":"design-tools","via":"program","accept":"针对业务难点选择复用、改造或新做，工具有输入、真实产物、使用者及可观察的收益","bad":"只列出校验器名称，无法指出哪件工作因此变容易了"},
+    {"id":"BIND","source":"工作 Skill 应有指定流程和配套工具","at":"scaffold","via":"program","accept":"目标包、独立入口和对应规格真实存在","bad":"文档提到了工具，工作包不存在"},
+    {"id":"PROOF","source":"用程序门禁及每次必经的 AI 自省减少重复纠正","at":"prove","via":"program","accept":"真实入口有当前版本的正确、程序反例和语义返修结果","bad":"只在报告里写测试通过"},
+    {"id":"INTENT","source":"用户下次只提供业务输入","at":"prove","via":"intent","accept":"原话中的区别仍体现在入口、工具和验收中，默认值有明确来源","bad":"把一次偏好升级为所有任务的硬性要求"}
+  ],
+  "reflection": {"trigger":"always","reviewer":"current_agent","questions":[
+    {"id":"intent","prompt":"逐条核对用户原话、触发边界和生成物。哪些约定下次无需再说？有没有遗漏或擅自加严？","evidence":["design","package"]},
+    {"id":"operation","prompt":"打开 proof.workTools 中的工具产物和下游实物。哪项人工操作被省去，或哪项结果更可用？指出具体位置。再核对正常路径的自省和两类返修。","evidence":["proof","package"]}
+  ]}
+}
