@@ -4,7 +4,7 @@ KSL 把一项反复要做的工作设计成可独立使用的 Agent Skill。作�
 
 ## 安装和调用
 
-需要 Node.js 18 或更高版本，以及该私有仓库的读取权限。在希望使用 KSL 的项目根目录执行：
+需要 Node.js 18 或更高版本。在希望使用 KSL 的项目根目录执行：
 
 ```sh
 git clone https://github.com/AngleNaris/KSL.git .agents/skills/kasidia-skills-law
