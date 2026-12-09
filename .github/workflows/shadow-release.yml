@@ -1,0 +1,148 @@
+name: Shadow Skill Release (KSL)
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: write
+
+env:
+  SKILL_ID: 'ksl'
+  SKILL_LABEL: 'KSL 技能包'
+
+jobs:
+  pack-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run KSL unit tests
+        shell: pwsh
+        run: |
+          if (Test-Path "tests/workflow.test.mjs") {
+            node --test tests/workflow.test.mjs
+            if ($LASTEXITCODE -ne 0) { throw "KSL tests failed" }
+          }
+
+      - name: Package POSIX-slash Skill ZIP & Emit shadow-release.json
+        id: pack
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          $commit = (git rev-parse HEAD).Trim()
+          $outDir = Join-Path $env:RUNNER_TEMP "shadow-ksl-release"
+          $stage = Join-Path $env:RUNNER_TEMP "ksl-stage"
+          $payload = Join-Path $stage "payload"
+          New-Item -ItemType Directory -Force -Path $outDir, $payload | Out-Null
+
+          if (-not (Test-Path -LiteralPath "SKILL.md" -PathType Leaf)) {
+            throw "SKILL.md missing at repo root"
+          }
+          $skipDirs = @('.git', '.github', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.kcl-history')
+          $src = (Resolve-Path ".").Path
+          $unpacked = [int64]0
+          Get-ChildItem -LiteralPath $src -Recurse -File -Force | ForEach-Object {
+            $rel = $_.FullName.Substring($src.Length).TrimStart('\', '/')
+            $segs = $rel -split '[\\/]'
+            if ($segs | Where-Object { $skipDirs -contains $_ }) { return }
+            if ($_.Name -in @('.DS_Store', '.shadow-skill.json')) { return }
+            if ($_.Name -match '^(chrome|chromium|msedge|(?:chrome[-_])?headless[-_]shell)(?:\.exe)?$') {
+              throw "Forbidden browser binary detected: $rel"
+            }
+            $dest = Join-Path $payload $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+            Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
+            $unpacked += $_.Length
+          }
+
+          $zipName = "skill-$($env:SKILL_ID)-$ver-windows-x64-skill.zip"
+          $zipPath = Join-Path $outDir $zipName
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+          $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+          try {
+            Get-ChildItem -LiteralPath $payload -Recurse -File -Force | Sort-Object FullName | ForEach-Object {
+              $rel = $_.FullName.Substring($payload.Length).TrimStart('\', '/').Replace('\', '/')
+              [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, "payload/$rel", [System.IO.Compression.CompressionLevel]::Fastest) | Out-Null
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+          $size = (Get-Item -LiteralPath $zipPath).Length
+          $manifest = [ordered]@{
+            schemaVersion = 1
+            kind = 'skill'
+            id = $env:SKILL_ID
+            version = $ver
+            tag = $tag
+            arch = 'x64'
+            platform = 'windows'
+            buildCommit = $commit
+            buildDirty = $false
+            builtAt = (Get-Date).ToUniversalTime().ToString('o')
+            preEncrypted = $false
+            packages = @(
+              [ordered]@{
+                packageId = 'skill'
+                label = $env:SKILL_LABEL
+                packageVersion = $ver
+                required = $true
+                unpackedSize = $unpacked
+                archiveFilename = $zipName
+                archiveSha256 = $sha
+                parts = @([ordered]@{ filename = $zipName; size = $size; sha256 = $sha })
+              }
+            )
+          }
+          $manifestPath = Join-Path $outDir "shadow-release.json"
+          $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+          $mSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $manifestPath).Hash.ToLowerInvariant()
+          @("$sha *$zipName", "$mSha *shadow-release.json") | Set-Content -LiteralPath (Join-Path $outDir "SHA256SUMS.txt") -Encoding utf8
+
+          "out_dir=$outDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "is_prerelease=$(if ($ver -match '-') { 'true' } else { 'false' })" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish immutable GitHub Release on AngleNaris/KSL
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUT_DIR: ${{ steps.pack.outputs.out_dir }}
+          IS_PRE: ${{ steps.pack.outputs.is_prerelease }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $files = Get-ChildItem -LiteralPath $env:OUT_DIR -File | Select-Object -ExpandProperty FullName
+          $preArg = if ($env:IS_PRE -eq 'true') { @('--prerelease') } else { @() }
+          gh release create $tag @files --title "KSL $tag" --generate-notes @preArg
+
+      - name: Signal central ShadowManager catalog ingest (optional fast-path)
+        if: env.SHADOW_DISPATCH_TOKEN != ''
+        shell: pwsh
+        env:
+          SHADOW_DISPATCH_TOKEN: ${{ secrets.SHADOW_DISPATCH_TOKEN }}
+          IS_PRE: ${{ steps.pack.outputs.is_prerelease }}
+        run: |
+          $channel = if ($env:IS_PRE -eq 'true') { 'beta' } else { 'stable' }
+          $body = @{
+            event_type = 'shadow-release-published'
+            client_payload = @{
+              repo = $env:GITHUB_REPOSITORY
+              tag = $env:GITHUB_REF_NAME
+              channel = $channel
+            }
+          } | ConvertTo-Json -Compress
+          Invoke-RestMethod `
+            -Method Post `
+            -Uri "https://api.github.com/repos/AngleNaris/ShadowManager/dispatches" `
+            -Headers @{ Authorization = "Bearer $($env:SHADOW_DISPATCH_TOKEN)"; Accept = "application/vnd.github+json" } `
+            -Body $body
